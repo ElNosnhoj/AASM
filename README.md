@@ -1,4 +1,4 @@
-# AAS Manager 0.20 experimental
+# AAS Manager 0.21 experimental
 
 Android prototype for parked testing with the Android Auto Desktop Head Unit. The app module generates separate launchers based on a modified copy of GitMag/AnyAuto (AAS 0.17.2, GPLv3, see LICENSE). Signing and APK packaging code is adapted from Android Auto Maker (AAM). The wrapper module builds the embedded template. Standalone mode leaves the target installed separately. Integrated mode is an experimental build option for imported APKs.
 

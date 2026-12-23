@@ -229,27 +229,33 @@ class MainActivity : Activity() {
                 }
             }
         }
-        val recommendation="For Android Auto, we recommend installing wrappers with AAEnabler."
-        body.txt(recommendation,14).apply {
-            val link=object:android.text.style.ClickableSpan() {
-                override fun onClick(widget:View) {
-                    val url=Uri.parse("https://github.com/malebuffy/AAEnabler/releases")
-                    val view=Intent(Intent.ACTION_VIEW,url).addCategory(Intent.CATEGORY_BROWSABLE)
-                    val browser=Intent(Intent.ACTION_VIEW,Uri.parse("https://example.org/"))
-                        .addCategory(Intent.CATEGORY_BROWSABLE).resolveActivity(packageManager)
-                    if(browser!=null && browser.packageName!="android") view.setPackage(browser.packageName)
-                    try { startActivity(view) }
-                    catch(e:ActivityNotFoundException) { note("No browser available to open the releases page.") }
+        fun recommend(prefix:String, name:String, address:String) {
+            val recommendation="$prefix $name."
+            body.txt(recommendation,14).apply {
+                val link=object:android.text.style.ClickableSpan() {
+                    override fun onClick(widget:View) {
+                        val url=Uri.parse(address)
+                        val view=Intent(Intent.ACTION_VIEW,url).addCategory(Intent.CATEGORY_BROWSABLE)
+                        val browser=Intent(Intent.ACTION_VIEW,Uri.parse("https://example.org/"))
+                            .addCategory(Intent.CATEGORY_BROWSABLE).resolveActivity(packageManager)
+                        if(browser!=null && browser.packageName!="android") view.setPackage(browser.packageName)
+                        try { startActivity(view) }
+                        catch(e:ActivityNotFoundException) { note("No browser available to open the releases page.") }
+                    }
                 }
+                text=android.text.SpannableString(recommendation).apply {
+                    val start=recommendation.indexOf(name)
+                    setSpan(link,start,start+name.length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                setLinkTextColor(mint)
+                movementMethod=android.text.method.LinkMovementMethod.getInstance()
+                setPadding(0,px(8),0,px(8))
             }
-            text=android.text.SpannableString(recommendation).apply {
-                val start=recommendation.indexOf("AAEnabler")
-                setSpan(link,start,start+"AAEnabler".length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-            setLinkTextColor(mint)
-            movementMethod=android.text.method.LinkMovementMethod.getInstance()
-            setPadding(0,px(8),0,px(8))
         }
+        recommend("For Android Auto, we recommend installing wrappers with", "AAEnabler",
+            "https://github.com/malebuffy/AAEnabler/releases")
+        recommend("For Shizuku access, we recommend", "Shizuku Next",
+            "https://github.com/rushiranpise/Shizuku-Next/releases")
         if(files.isNotEmpty()) body.txt("The install source cannot confirm Android Auto visibility. Shizuku shows saved permission, not whether the service is running.",13)
         if(!isFinishing) refreshCards()
         body.txt("Signing keys stay on this device. Clearing manager data or uninstalling it removes the keys needed for future updates.",13)
