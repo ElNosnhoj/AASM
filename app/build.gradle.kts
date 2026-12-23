@@ -16,7 +16,7 @@ val embed by tasks.registering(Sync::class) {
 android {
     namespace = "dev.aas.patcher"
     compileSdk = 36
-    defaultConfig { minSdk = 29; targetSdk = 35; versionCode = 29; versionName = "0.29" }
+    defaultConfig { minSdk = 29; targetSdk = 35; versionCode = 30; versionName = "0.30" }
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("embedded"))
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }

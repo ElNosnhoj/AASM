@@ -81,11 +81,19 @@ private fun combinedManifest(source:ZipFile,template:ZipFile,pkg:String,title:St
     return doc.bytes
 }
 
-private fun combinedResources(source:ZipFile,template:ZipFile):ByteArray {
+private fun combinedResources(source:ZipFile,template:ZipFile,pkg:String,original:String):ByteArray {
     val target=TableBlock.load(source.data("resources.arsc").inputStream())
     val aas=TableBlock.load(template.data("resources.arsc").inputStream())
     require(target.packages.asSequence().none { it.id==128 } && aas.packages.asSequence().any { it.id==128 }) {
         "Unsupported resource package IDs."
+    }
+    // Morphe resolves branding IDs by the running package name. Keep numeric
+    // IDs and unrelated targets intact, including their resource namespaces.
+    for (block in target.packages) {
+        if (block.id == 127 && block.name == original && block.getResource("id","morphe_check_icon") != null) {
+            require(pkg.length < 128) { "Use a wrapper ID under 128 characters for Morphe resources." }
+            block.setName(pkg)
+        }
     }
     for(item in aas.tableStringPool.iterator()) {
         val path=item.get() ?: continue
@@ -124,7 +132,7 @@ internal fun mergeApk(source:ZipFile,template:ZipFile,out:ZipOutputStream,pkg:St
     out.addBytes(CAR_LEVEL,level)
     out.addBytes(CAR_LIBRARY,template.data(CAR_LIBRARY))
     val manifest=combinedManifest(source,template,pkg,title,version,props)
-    val resources=combinedResources(source,template)
+    val resources=combinedResources(source,template,pkg,props.getProperty("target"))
     for(e in source.entries()) {
         val n=e.name
         if(e.isDirectory || n==CAR_LEVEL || n==CAR_LIBRARY || n=="AndroidManifest.xml" || n=="resources.arsc" ||

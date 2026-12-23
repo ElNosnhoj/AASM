@@ -1,8 +1,12 @@
-# AAS Manager 0.29 experimental
+# AAS Manager 0.30 experimental
 
 Android prototype for parked testing with the Android Auto Desktop Head Unit. The app module generates separate launchers based on a modified copy of GitMag/AnyAuto (AAS 0.17.2, GPLv3, see LICENSE). Signing and APK packaging code is adapted from Android Auto Maker (AAM). The wrapper module builds the embedded template. Standalone mode leaves the target installed separately. Integrated mode is an experimental build option for imported APKs.
 
 Modified by Nosnhoj on 2026-12-23. Distributed under [GPL-3.0-only](LICENSE).
+
+## Changes in 0.30
+
+Integrated wrappers now isolate AndroidX Collection to avoid collisions with optimized target libraries. When the target contains the Morphe branding ID, the merged app resource package follows the wrapper ID so Android can resolve the icon by name. Direct Touch keeps the per-wrapper names introduced in 0.29. Rebuild and install an updated wrapper to apply these changes.
 
 ## Try it
 

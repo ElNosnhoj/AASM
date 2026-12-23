@@ -50,9 +50,14 @@ abstract class IsolateCarDependencies : DefaultTask() {
     @TaskAction fun isolate() {
         val original="androidx/core/graphics/drawable/IconCompat"
         val replacement="androidx/core/graphics/drawable/AasmIconCompat"
+        // Keep the target's optimized collection classes separate from the ones
+        // instantiated by FragmentFactory and other integrated callers.
+        val collection="androidx/collection/"
+        val privateCollection="dev/aas/internal/collection/"
         val remapper=object : Remapper() {
             override fun map(internalName:String):String =
-                if(internalName.startsWith(original)) replacement+internalName.removePrefix(original)
+                if (internalName.startsWith(collection)) privateCollection+internalName.removePrefix(collection)
+                else if(internalName.startsWith(original)) replacement+internalName.removePrefix(original)
                 else if (internalName.startsWith("androidx/lifecycle/DefaultLifecycleObserver"))
                     internalName.replaceFirst("DefaultLifecycleObserver","AasmDefaultLifecycleObserver")
                 else internalName
@@ -79,6 +84,9 @@ abstract class IsolateCarDependencies : DefaultTask() {
                 .filter { it.isFile && it.extension=="class" }.forEach { writeClass(it.readBytes()) }
         }
         check(replacement in seen && original !in seen)
+        check(seen.none { it.startsWith(collection) })
+        if ("androidx/fragment/app/FragmentFactory" in seen)
+            check(privateCollection+"SimpleArrayMap" in seen)
     }
 }
 
