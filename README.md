@@ -1,4 +1,4 @@
-# AAS Manager 0.24 experimental
+# AAS Manager 0.27 experimental
 
 Android prototype for parked testing with the Android Auto Desktop Head Unit. The app module generates separate launchers based on a modified copy of GitMag/AnyAuto (AAS 0.17.2, GPLv3, see LICENSE). Signing and APK packaging code is adapted from Android Auto Maker (AAM). The wrapper module builds the embedded template. Standalone mode leaves the target installed separately. Integrated mode is an experimental build option for imported APKs.
 
@@ -11,11 +11,11 @@ Modified by Nosnhoj on 2026-12-23. Distributed under [GPL-3.0-only](LICENSE).
 3. Start Shizuku and open each launcher on the phone to grant access. Test with the DHU. Android Auto availability depends on the host and installation policy.
 4. Select Rebuild on the saved wrapper and build an update to change its icon or settings. The package stays fixed for updates. Clearing patcher storage or uninstalling the patcher loses the signing key. Exported APKs do not back it up.
 
-Direct launch, full screen, portrait stretching on supported devices, and car keyboard are on. New wrappers hide the sidebar. In an updated wrapper, turn off Show sidebar to collapse it. The screen-blanking toast is removed. Resolution follows the head unit. Keeping the phone screen on, pointer buttons and auto checks are off. Display blanking can leave the phone unlocked. Close exits the standalone session. Android Auto always opens the assigned app directly. A missing target shows installation guidance. The sidebar only has Keyboard, Close and Hide.
+Direct launch, full screen, portrait stretching on supported devices, and car keyboard are on. New wrappers enable AAS overlays and the sidebar, with the sidebar initially collapsed. Build and Rebuild control these defaults, sidebar side and floating button location. Install a 0.27 wrapper to sync these settings. In an updated wrapper, turn off Show sidebar to collapse it. The screen-blanking toast is removed. Resolution follows the head unit. Keeping the phone screen on, pointer buttons and auto checks are off. Display blanking can leave the phone unlocked. Close exits the standalone session. Android Auto always opens the assigned app directly. A missing target shows installation guidance. The sidebar only has Keyboard, Close and Hide.
 
-### Direct touch in 0.24
+### Direct Touch and Legacy
 
-For parked DHU testing, enable **Direct touch (experimental)** when creating or rebuilding a standalone or integrated APK. Install the generated update. Turn the switch off and rebuild to return to the navigation template. Existing profiles default to template mode. The switch is independent of Integrated mode.
+Direct Touch is on by default for new standalone and integrated wrappers and profiles without a saved input choice. Rebuilds keep an explicit selection. For incompatible hosts, turn off **Direct Touch**, rebuild and install the update to use Legacy. Builds without the optional SDK automatically use Legacy. Installed wrappers keep their current mode until updated.
 
 Direct uses a hosted SurfaceView and forwards the original pointer actions and positions to the virtual display. It uses the available surface, has no template action strip and places the optional sidebar opener at top right by default. Tap duration, scroll release and template pointer controls only apply in template mode. Enable Touch timing diagnostics for the AAS.Input log. Direct measures from the view callback to injection submission, excluding host input and rendering time.
 

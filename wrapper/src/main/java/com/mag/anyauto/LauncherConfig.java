@@ -25,7 +25,7 @@ public final class LauncherConfig extends Application {
     }
 
     static final String[] RUNTIME = {"full_screen","stretch_portrait","keep_phone_on",
-            "keyboard_on_car","nav_bar","nav_right","pointer_buttons","virtual_height","disconnect_mode","phone_launch"};
+            "keyboard_on_car","aas_overlays","sidebar_enabled","button_location","nav_bar","nav_right","pointer_buttons","virtual_height","disconnect_mode","phone_launch"};
 
     static void applyProfile(Context context, boolean reset) {
         SharedPreferences prefs = context.getSharedPreferences("anyauto", MODE_PRIVATE);
@@ -37,7 +37,11 @@ public final class LauncherConfig extends Application {
             String value = profile.getProperty(key);
             if (!reset && value.equals(prefs.getString("profile." + key, null))) continue;
             edit.putString("profile." + key, value);
-            if (key.equals("virtual_height") || key.equals("disconnect_mode") || key.equals("phone_launch")) edit.putInt(key, Integer.parseInt(value));
+            // On the first update from an older wrapper, keep runtime overrides of unchanged defaults.
+            if (!reset && !prefs.contains("profile." + key) && prefs.contains(key)
+                    && (("true".equals(value) && (key.equals("aas_overlays") || key.equals("sidebar_enabled")))
+                    || ("0".equals(value) && key.equals("button_location")))) continue;
+            if (key.equals("button_location") || key.equals("virtual_height") || key.equals("disconnect_mode") || key.equals("phone_launch")) edit.putInt(key, Integer.parseInt(value));
             else edit.putBoolean(key, Boolean.parseBoolean(value));
         }
         edit.apply();

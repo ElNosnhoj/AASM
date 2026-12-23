@@ -30,8 +30,10 @@ private val defaults = linkedMapOf(
     "stretch_portrait" to ("Stretch portrait apps (Android 15+)" to true),
     "keep_phone_on" to ("Allow phone screen blanking" to false),
     "keyboard_on_car" to ("Keyboard on car screen" to true),
-    "nav_bar" to ("Show navigation bar" to false),
-    "nav_right" to ("Navigation bar on right" to false),
+    "aas_overlays" to ("Enable AAS overlays" to true),
+    "sidebar_enabled" to ("Enable sidebar" to true),
+    "nav_bar" to ("Show sidebar" to false),
+    "nav_right" to ("Sidebar on right" to false),
     "pointer_buttons" to ("Pointer buttons (knob)" to false),
 )
 private val heights = listOf(0,360,480,720,1080,1440)
@@ -203,7 +205,7 @@ class MainActivity : Activity() {
                     add(trash,48,48)
                 }
                 txt(cfg.getString("package")+"   /   v"+cfg.getInt("version"),12)
-                if(cfg.optBoolean("direct")) txt("Direct touch · Experimental",13,mint)
+                if(cfg.optBoolean("direct")) txt("Direct Touch",13,mint) else txt("Legacy",13)
                 txt((if(cfg.optBoolean("integrated")) "Includes " else "Opens ")+cfg.getString("target"),13)
                 val pkg=cfg.getString("package")
                 val wrapperLine=txt("Checking installation...",14)
@@ -414,15 +416,14 @@ class MainActivity : Activity() {
         }
         val directAvailable=assets.list("")?.toSet()?.containsAll(listOf("direct-launcher.bin","direct-integrated.bin"))==true
         val direct=Switch(this).apply {
-            text="Direct touch (experimental)"
-            isChecked=saved?.optBoolean("direct")==true
+            text="Direct Touch"
+            isChecked=directAvailable && (saved?.optBoolean("direct",true) ?: true)
+            isEnabled=directAvailable
             minHeight=px(48)
         }
-        if(directAvailable || direct.isChecked) {
-            meta.add(direct)
-            meta.txt(if(directAvailable) "Use the hosted touch screen for parked DHU tests. If it is missing from Android Auto, turn this off and rebuild to restore template mode."
-                else "Direct SDK missing. Turn off Direct touch to use template mode.",13)
-        }
+        meta.add(direct)
+        meta.txt(if(directAvailable) "If your head unit has trouble with Direct Touch, turn it off and rebuild to use Legacy."
+            else "This manager build includes only Legacy. Rebuilding will use Legacy.",13)
         val targetId=meta.field("Target package",assigned)
         targetId.isEnabled=assigned.isEmpty()
         val title=meta.field("Launcher name",target?.title ?: saved?.getString("title").orEmpty())
@@ -472,6 +473,25 @@ class MainActivity : Activity() {
                 switchPadding=px(8)
             },top=0)
         }
+        val locationLabel=panel.txt("Floating button location",13,mint)
+        val location=panel.add(Spinner(this),h=48)
+        location.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,
+            listOf("Automatic","Top left","Top right","Bottom left","Bottom right"))
+        location.setSelection(opts.optInt("button_location",0).coerceIn(0,4))
+        fun showControls() {
+            val overlays=switches.getValue("aas_overlays").isChecked
+            val sidebar=overlays && switches.getValue("sidebar_enabled").isChecked
+            switches.getValue("sidebar_enabled").visibility=if(overlays) View.VISIBLE else View.GONE
+            switches.getValue("pointer_buttons").visibility=if(overlays && !direct.isChecked) View.VISIBLE else View.GONE
+            val visibility=if(sidebar) View.VISIBLE else View.GONE
+            switches.getValue("nav_bar").visibility=visibility
+            switches.getValue("nav_right").visibility=visibility
+            locationLabel.visibility=visibility
+            location.visibility=visibility
+        }
+        showControls()
+        direct.setOnCheckedChangeListener { _,_->showControls() }
+        switches.values.forEach { it.setOnCheckedChangeListener { _,_->showControls() } }
         panel.txt("On AA disconnect",13,mint)
         val disconnect=panel.add(Spinner(this),h=48)
         disconnect.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,
@@ -484,7 +504,7 @@ class MainActivity : Activity() {
             heights.map { if(it==0)"Automatic" else "${it}p" })
         height.setSelection(heights.indexOf(opts.optInt("virtual_height")).coerceAtLeast(0))
         panel.txt("Blanking can darken the phone without locking it. Turn it off to keep the phone screen lit. Using the phone keyboard keeps the screen lit. Use only while parked. Shizuku must be running.",13)
-        if(old!=null && syncPanel!=null) setupSync(old,syncPanel,switches,disconnect,height,phone)
+        if(old!=null && syncPanel!=null) setupSync(old,syncPanel,switches,disconnect,height,phone,location,::showControls)
         val footer=body.row()
         footer.btn("Cancel",half=true){ home() }
         footer.btn(if(old==null)"Generate APK" else "Build update",true,true) {
@@ -497,6 +517,7 @@ class MainActivity : Activity() {
             }
             val options=JSONObject()
             switches.forEach { (k,v) -> options.put(k,optionValue(k,v.isChecked)) }
+            options.put("button_location",location.selectedItemPosition)
             options.put("phone_launch",phone.selectedItemPosition)
             options.put("disconnect_mode",disconnect.selectedItemPosition)
             options.put("virtual_height",heights[height.selectedItemPosition])
@@ -504,10 +525,6 @@ class MainActivity : Activity() {
             val image=requireNotNull(icon)
             config.put("integrated",integrated.isChecked)
             config.put("direct",direct.isChecked)
-            if(direct.isChecked && !directAvailable) {
-                note("Direct SDK missing. Turn off Direct touch to use template mode.")
-                return@btn
-            }
             val inputApk=target?.apk
             task({
                 val bytes=ByteArrayOutputStream()
@@ -517,14 +534,15 @@ class MainActivity : Activity() {
         }
     }
     private fun setupSync(pkg:String,panel:LinearLayout,switches:Map<String,Switch>,
-                          disconnect:Spinner,height:Spinner,phone:Spinner) {
+                          disconnect:Spinner,height:Spinner,phone:Spinner,location:Spinner,showControls:()->Unit) {
         val status=panel.txt("Checking runtime settings...",14)
-        val keys=listOf("full_screen","stretch_portrait","keep_phone_on","keyboard_on_car","nav_bar","nav_right","pointer_buttons")
+        val keys=switches.keys
         var live:Map<String,String>?=null
         var fetching=false
         var revision=0
         fun differences(values:Map<String,String>):Int {
-            var count=keys.count { optionValue(it,switches.getValue(it).isChecked).toString()!=values[it] }
+            var count=keys.count { it in values && optionValue(it,switches.getValue(it).isChecked).toString()!=values[it] }
+            if("button_location" in values && values["button_location"]!=location.selectedItemPosition.toString()) count++
             if("phone_launch" in values && values["phone_launch"]!=phone.selectedItemPosition.toString()) count++
             if(values["disconnect_mode"]!=disconnect.selectedItemPosition.toString()) count++
             if(values["virtual_height"]!=heights.getOrNull(height.selectedItemPosition)?.toString()) count++
@@ -535,6 +553,7 @@ class MainActivity : Activity() {
             val values=live ?: return
             val count=differences(values)
             status.text=if(count==0) "Settings match" else "Runtime settings differ ($count)"
+            if("button_location" !in values) status.append(". Update the wrapper once to sync overlay settings.")
             if("phone_launch" !in values) status.append(". Rebuild and install once to sync phone launch.")
             status.setTextColor(if(count==0) mint else Color.rgb(255,193,104))
             sync.isEnabled=count>0 && !fetching
@@ -555,7 +574,8 @@ class MainActivity : Activity() {
                     requireNotNull(contentResolver.query(uri,null,null,null,null)).use { rows ->
                         while(rows.moveToNext()) result[rows.getString(0)]=rows.getString(1)
                     }
-                    require(keys.all { result[it]=="true" || result[it]=="false" })
+                    result["button_location"]?.let { require(it.toInt() in 0..4) }
+                    require(keys.all { (it in listOf("aas_overlays","sidebar_enabled") && it !in result) || result[it]=="true" || result[it]=="false" })
                     require(result.getValue("virtual_height").toInt() in heights)
                     result["phone_launch"]?.let { require(it.toInt() in 0..2) }
                     require(result.getValue("disconnect_mode").toInt() in 0..2)
@@ -570,7 +590,8 @@ class MainActivity : Activity() {
                         return@runOnUiThread
                     }
                     if(import) {
-                        for(key in keys) switches.getValue(key).isChecked=optionValue(key,values[key].toBoolean())
+                        values["button_location"]?.let { location.setSelection(it.toInt()) }
+                        for(key in keys) if(key in values) switches.getValue(key).isChecked=optionValue(key,values[key].toBoolean())
                         values["phone_launch"]?.let { phone.setSelection(it.toInt()) }
                         disconnect.setSelection(values.getValue("disconnect_mode").toInt())
                         height.setSelection(heights.indexOf(values.getValue("virtual_height").toInt()))
@@ -582,11 +603,12 @@ class MainActivity : Activity() {
         }
         sync=panel.btn("Sync from runtime"){ read(true) }
         panel.txt("Copies phone launch, display, controls and session settings into this draft. Build update saves them. Cancel discards them.",13)
-        keys.forEach { key -> switches.getValue(key).setOnCheckedChangeListener { _,_->update() } }
+        keys.forEach { key -> switches.getValue(key).setOnCheckedChangeListener { _,_->showControls(); update() } }
         val listener=object:AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long){ update() }
             override fun onNothingSelected(parent:AdapterView<*>?) {}
         }
+        location.onItemSelectedListener=listener
         phone.onItemSelectedListener=listener
         height.onItemSelectedListener=listener
         disconnect.onItemSelectedListener=listener

@@ -6,7 +6,7 @@ import android.database.MatrixCursor;
 import android.net.Uri;
 import java.util.Map;
 
-/** AASM can pull the nine live preferences. No writes, credentials or other state. */
+/** AASM can pull live wrapper preferences. No writes, credentials or other state. */
 public final class RuntimeProvider extends ContentProvider {
     @Override public boolean onCreate() { LauncherConfig.initialize(getContext()); return true; }
 
