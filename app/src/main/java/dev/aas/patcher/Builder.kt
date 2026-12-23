@@ -20,10 +20,20 @@ fun profile(file: File) = ZipFile(file).use {
     JSONObject(it.getInputStream(it.getEntry("assets/launcher.json")).bufferedReader().readText())
 }
 
-private fun patch(data: ByteArray, pkg: String, title: String, version: Int): ByteArray {
-    val doc = AndroidManifestBlock.load(data.inputStream())
-    require(doc.packageName == BASE)
-    doc.ensureFullClassNames()
+internal fun ZipOutputStream.addBytes(name:String, bytes:ByteArray, stored:Boolean=false) {
+    val entry = ZipEntry(name)
+    if (stored) {
+        entry.method=ZipEntry.STORED
+        entry.size=bytes.size.toLong()
+        entry.compressedSize=entry.size
+        entry.crc=CRC32().apply { update(bytes) }.value
+    }
+    putNextEntry(entry)
+    write(bytes)
+    closeEntry()
+}
+
+internal fun renameComponents(doc:AndroidManifestBlock,original:String,pkg:String) {
     val it = doc.recursiveElements()
     while (it.hasNext()) {
         val element = it.next() as? ResXmlElement ?: continue
@@ -32,8 +42,19 @@ private fun patch(data: ByteArray, pkg: String, title: String, version: Int): By
             val attr = element.searchAttributeByName(key) ?: continue
             if (attr.valueType != ValueType.STRING) continue
             val old = attr.valueAsString ?: continue
-            if (old.startsWith(BASE+".")) attr.setValueAsString(pkg+old.removePrefix(BASE))
+            if (old.startsWith(original+".")) attr.setValueAsString(pkg+old.removePrefix(original))
         }
+    }
+}
+
+internal fun patch(data: ByteArray, pkg: String, title: String, version: Int): ByteArray {
+    val doc = AndroidManifestBlock.load(data.inputStream())
+    require(doc.packageName == BASE)
+    doc.ensureFullClassNames()
+    renameComponents(doc,BASE,pkg)
+    val it = doc.recursiveElements()
+    while (it.hasNext()) {
+        val element = it.next() as? ResXmlElement ?: continue
         if (element.equalsName("application") || element.equalsName("service") &&
             element.searchAttributeByName("name")?.valueAsString?.endsWith(".AnyAutoService")==true) {
             element.getOrCreateAndroidAttribute("label",0x01010001).setValueAsString(title)
@@ -46,7 +67,9 @@ private fun patch(data: ByteArray, pkg: String, title: String, version: Int): By
     return doc.bytes
 }
 
-fun Context.generate(config: JSONObject, png: ByteArray): File {
+internal fun Context.integratedSource(id:String)=File(filesDir,"integrated/$id.apk")
+
+fun Context.generate(config: JSONObject, png: ByteArray, source:File?=null): File {
     val pkg = config.getString("package")
     val target = config.getString("target")
     val title = config.getString("title")
@@ -58,6 +81,8 @@ fun Context.generate(config: JSONObject, png: ByteArray): File {
     val file = File(outputDir(), "$pkg.apk")
     val previous = if (file.exists()) profile(file) else null
     require(previous==null || previous.getString("target")==target) { "That ID belongs to another target." }
+    val integrated=config.optBoolean("integrated")
+    require(previous==null || previous.optBoolean("integrated")==integrated) { "Use a different package ID for this mode." }
     val version = (previous?.getInt("version") ?: 0)+1
     config.put("version",version)
     val props = Properties()
@@ -73,36 +98,34 @@ fun Context.generate(config: JSONObject, png: ByteArray): File {
         val result = File(work,"signed.apk")
         var iconFound = false
         ZipOutputStream(raw.outputStream().buffered()).use { zip ->
-            fun add(name:String, bytes:ByteArray, stored:Boolean=false) {
-                val entry = ZipEntry(name)
-                if (stored) {
-                    entry.method=ZipEntry.STORED
-                    entry.size=bytes.size.toLong()
-                    entry.compressedSize=entry.size
-                    entry.crc=CRC32().apply { update(bytes) }.value
+            if(integrated) {
+                val payload=File(work,"payload.apk")
+                assets.open("integrated.bin").use { input->payload.outputStream().use { input.copyTo(it) } }
+                val input=source?:integratedSource(pkg)
+                require(input.isFile) { "Original APK missing. Import it again." }
+                ZipFile(input).use { original ->
+                    ZipFile(payload).use { extra -> mergeApk(original,extra,zip,pkg,title,version,props,png) }
                 }
-                zip.putNextEntry(entry)
-                zip.write(bytes)
-                zip.closeEntry()
-            }
-            assets.open("launcher.bin").use { input ->
-                ZipInputStream(input.buffered()).use { base ->
-                    while (true) {
-                        val entry=base.nextEntry ?: break
-                        val name=entry.name
-                        if (entry.isDirectory) continue
-                        val bytes=when (name) {
-                            "AndroidManifest.xml" -> patch(base.readBytes(),pkg,title,version)
-                            ICON_PATH -> { iconFound = true; png }
-                            else -> base.readBytes()
+            } else {
+                assets.open("launcher.bin").use { input ->
+                    ZipInputStream(input.buffered()).use { base ->
+                        while (true) {
+                            val entry=base.nextEntry ?: break
+                            val name=entry.name
+                            if (entry.isDirectory) continue
+                            val bytes=when (name) {
+                                "AndroidManifest.xml" -> patch(base.readBytes(),pkg,title,version)
+                                ICON_PATH -> { iconFound = true; png }
+                                else -> base.readBytes()
+                            }
+                            zip.addBytes(name,bytes,entry.method==ZipEntry.STORED || name=="resources.arsc")
                         }
-                        add(name,bytes,entry.method==ZipEntry.STORED || name=="resources.arsc")
                     }
                 }
+                check(iconFound) { "Wrapper icon resource missing." }
             }
-            check(iconFound) { "Wrapper icon resource missing." }
-            add("assets/profile.properties", ByteArrayOutputStream().apply { props.store(this,null) }.toByteArray())
-            add("assets/launcher.json",config.toString().toByteArray())
+            zip.addBytes("assets/profile.properties", ByteArrayOutputStream().apply { props.store(this,null) }.toByteArray())
+            zip.addBytes("assets/launcher.json",config.toString().toByteArray())
         }
         ZipAlign.align(raw, aligned, 16384,4)
         ApkSigner.Builder(listOf(SigningKeys().signerFor(pkg))).setInputApk(aligned).setOutputApk(result)
@@ -110,6 +133,13 @@ fun Context.generate(config: JSONObject, png: ByteArray): File {
             .setV3SigningEnabled(true).setV4SigningEnabled(false).build().sign()
         val info=packageManager.getPackageArchiveInfo(result.path,0)
         check(info?.packageName==pkg) { "Generated package did not pass validation." }
+        if(integrated && source!=null) {
+            val retained=integratedSource(pkg)
+            retained.parentFile!!.mkdirs()
+            val next=File(work,"source.apk")
+            source.copyTo(next)
+            android.system.Os.rename(next.path,retained.path)
+        }
         android.system.Os.rename(result.path,file.path)
         return file
     } finally { work.deleteRecursively() }

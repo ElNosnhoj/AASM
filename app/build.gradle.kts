@@ -3,14 +3,15 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 val embed by tasks.registering(Copy::class) {
-    dependsOn(":wrapper:assembleRelease")
+    dependsOn(":wrapper:assembleRelease", ":integrated:assembleRelease")
+    from(project(":integrated").layout.buildDirectory.dir("outputs/apk/release")) { include("*.apk"); rename { "integrated.bin" } }
     from(project(":wrapper").layout.buildDirectory.dir("outputs/apk/release")) { include("*.apk"); rename { "launcher.bin" } }
     into(layout.buildDirectory.dir("embedded"))
 }
 android {
     namespace = "dev.aas.patcher"
     compileSdk = 36
-    defaultConfig { minSdk = 29; targetSdk = 35; versionCode = 15; versionName = "0.15" }
+    defaultConfig { minSdk = 29; targetSdk = 35; versionCode = 20; versionName = "0.20" }
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("embedded"))
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }

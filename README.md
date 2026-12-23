@@ -1,17 +1,27 @@
-# AAS Manager 0.15
+# AAS Manager 0.20 experimental
 
-Android prototype for parked testing with the Android Auto Desktop Head Unit. The app module generates separate launchers based on a modified copy of GitMag/AnyAuto (AAS 0.17.2, GPLv3, see LICENSE). Signing and APK packaging code is adapted from Android Auto Maker (AAM). The wrapper module builds the embedded template. No target APK is rewritten or bundled.
+Android prototype for parked testing with the Android Auto Desktop Head Unit. The app module generates separate launchers based on a modified copy of GitMag/AnyAuto (AAS 0.17.2, GPLv3, see LICENSE). Signing and APK packaging code is adapted from Android Auto Maker (AAM). The wrapper module builds the embedded template. Standalone mode leaves the target installed separately. Integrated mode is an experimental build option for imported APKs.
 
 Modified by Nosnhoj on 2026-12-22. Distributed under [GPL-3.0-only](LICENSE).
 
 ## Try it
 
-1. [Build AASM](#rebuild) and install `app/build/outputs/apk/debug/app-debug.apk` (debug build, Android 10+). Choose an installed app, import a single APK for metadata, or enter a package name. Keep the target installed separately.
+1. [Build AASM](#rebuild) and install `app/build/outputs/apk/debug/app-debug.apk` (debug build, Android 10+). Choose an installed app, import a single APK, or enter a package name. Standalone is the default and needs the original app installed. See Integrated mode below for the single-APK experiment.
 2. Review label, icon, unique package and display settings. Generate APK and use Install or Export. Android may ask you to allow installation from the patcher.
 3. Start Shizuku and open each launcher on the phone to grant access. Test with the DHU. Android Auto availability depends on the host and installation policy.
 4. Select Rebuild on the saved wrapper and build an update to change its icon or settings. The package stays fixed for updates. Clearing patcher storage or uninstalling the patcher loses the signing key. Exported APKs do not back it up.
 
 Direct launch, full screen, portrait stretching on supported devices, and car keyboard are on. New wrappers hide the sidebar. For an existing wrapper, turn off Show navigation bar and install the rebuilt update. The screen-blanking toast is removed. Resolution follows the head unit. Keeping the phone screen on, pointer buttons and auto checks are off. Display blanking can leave the phone unlocked. Close exits the standalone session. Android Auto always opens the assigned app directly. A missing target shows installation guidance. The sidebar only has Keyboard, Close and Hide.
+
+## Integrated mode (experimental)
+
+For local testing with a trusted APK you are authorized to modify, choose **Import APK**, turn on **Integrated mode**, review the separate package ID and choose **Generate APK**. Install the generated APK. Open its settings and use **Open target** to check the embedded activity before testing on a parked DHU. Leave the toggle off to create a normal standalone launcher.
+
+**Shared access:** the target and AAS run under the same Android UID. Authorizing the combined app in Shizuku gives the included code the same access. Use only trusted code. No Shizuku grant is needed to test Open target. The integrated APK has a new signature and separate private data. It does not inherit the original app's sign-in, updates, or store identity. AASM retains an extra private copy of the input APK for rebuilding. Do not distribute merged APKs without permission.
+
+The integrated module uses resource package 0x80 and its own file prefix. The target keeps its Application, original DEX files and native libraries. An AAS provider initializes settings. The new launcher opens the original activity by its explicit component inside the same package. Duplicate library classes, package-specific providers, signature checks, split APKs and device-specific native libraries can prevent correct operation. A successful build does not verify all features or Android Auto compatibility.
+
+For a small original test APK, run tests/fixture/build.ps1 with ANDROID_HOME set. Import tests/fixture/build/Probe.apk and use Integrated mode. Verify that Open target displays the probe, Car API 8, Car icon OK and Observer OK without installing Probe.apk separately. Version 0.18 restores the car library version resources required by the Android Auto handshake. Version 0.19 isolates the integrated template’s IconCompat class so a trimmed copy in the target cannot take precedence. Version 0.20 also isolates DefaultLifecycleObserver to prevent incompatible target libraries from disrupting Android Auto session callbacks. Rebuild and install integrated APKs generated with earlier versions. Run python tests/verify_integrated.py INPUT.apk OUTPUT.apk to check archive integrity and original code and resources.
 
 ## Rebuild and sync
 
@@ -32,6 +42,10 @@ A session that saw Android Auto projection waits up to 1.8 seconds at teardown f
 ## Status
 
 Cards refresh off the UI thread on resume and after a build. Wrapper and target installation are separate. Car install source reads the installer recorded for the wrapper, matching AnyAuto's Google Play check. It cannot confirm head-unit visibility. The Shizuku indicator reads Android's stored API_V23 permission. It does not test whether the service is running or show one-time grants. No wrapper launch or new permission request is needed to refresh.
+
+## Remove a saved wrapper
+
+The trash button appears at the top right of an uninstalled wrapper. Confirm removal to delete its generated APK, saved settings and any private Integrated mode input. AASM keeps signing keys and does not delete exported APKs or uninstall apps.
 
 ## Wrapper actions
 

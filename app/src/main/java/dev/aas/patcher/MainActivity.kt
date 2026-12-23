@@ -35,12 +35,13 @@ private val defaults = linkedMapOf(
     "pointer_buttons" to ("Pointer buttons (knob)" to false),
 )
 private val heights = listOf(0,360,480,720,1080,1440)
-private data class Target(val pkg:String,val title:String,val icon:Drawable)
+private data class Target(val pkg:String,val title:String,val icon:Drawable,val apk:File?=null)
 
 class MainActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
     private lateinit var body: LinearLayout
     private lateinit var scroll: ScrollView
+    private var draftApk:File?=null
     private var editMode = false
     private var export: File? = null
     private var icon: Bitmap? = null
@@ -133,11 +134,12 @@ class MainActivity : Activity() {
     private var generation=0
     private data class StatusCard(val pkg:String,val target:String,val version:Int,
         val wrapperLine:TextView,val targetLine:TextView,val grantLine:TextView,val carLine:TextView,
-        val grant:Button,val settings:Button)
+        val grant:Button,val settings:Button,val integrated:Boolean,val trash:ImageButton)
     private fun refreshCards() {
         val token=++generation
         val snapshot=cards.toList()
         if(snapshot.isEmpty()) return
+        snapshot.forEach { it.trash.visibility=View.GONE }
         checks.execute {
             for(c in snapshot) {
                 val state=readStatus(packageManager,c.pkg,c.target,c.version)
@@ -148,9 +150,10 @@ class MainActivity : Activity() {
                         view.setTextColor(if(ok) mint else muted)
                     }
                     line(c.wrapperLine,state.wrapper,state.installed)
-                    line(c.targetLine,state.target,state.hasTarget)
+                    if(c.integrated) line(c.targetLine,"Integrated APK (experimental)",true) else line(c.targetLine,state.target,state.hasTarget)
                     line(c.grantLine,state.permission,state.allowed)
                     line(c.carLine,state.source,state.play)
+                    c.trash.visibility=if(state.missing) View.VISIBLE else View.GONE
                     c.grant.visibility=if(state.canRequest) View.VISIBLE else View.GONE
                     listOf(c.settings,c.grant).forEach {
                         it.isEnabled=state.installed
@@ -161,10 +164,11 @@ class MainActivity : Activity() {
         }
     }
     override fun onResume() { super.onResume(); refreshCards(); refreshEditor?.invoke() }
-    override fun onDestroy() { generation++; checks.shutdownNow(); worker.shutdown(); super.onDestroy() }
+    override fun onDestroy() { if(!busy) draftApk?.delete(); generation++; checks.shutdownNow(); worker.shutdown(); super.onDestroy() }
     @Deprecated("legacy navigation")
     override fun onBackPressed() { if(editMode) home() else finish() }
     private fun clear() {
+        draftApk?.delete(); draftApk=null
         refreshEditor=null
         generation++; cards.clear()
         body.removeAllViews(); scroll.scrollTo(0,0); preview=null
@@ -172,7 +176,7 @@ class MainActivity : Activity() {
     private fun home() {
         clear(); editMode=false
         body.txt("AAS Manager",30,Color.WHITE)
-        body.txt("Create a dedicated launcher for Android Auto. The target app must stay installed on this phone, even if you import its APK.")
+        body.txt("Create a dedicated launcher for Android Auto. Standalone launchers require the target app to stay installed. Import a single APK to try experimental integration.")
         body.btn("+  Choose installed app",true){ installed() }
         body.row().apply {
             btn("Import APK",half=true){ pick(APK) }
@@ -185,13 +189,21 @@ class MainActivity : Activity() {
             val cfg=runCatching { profile(file) }.getOrNull() ?: return@forEach
             val bmp=readIcon(file)
             body.panel().apply {
+                val trash=ImageButton(context).apply {
+                    visibility=View.GONE
+                    contentDescription="Remove "+cfg.getString("title")
+                    setImageResource(R.drawable.ic_trash)
+                    setBackgroundResource(android.R.drawable.list_selector_background)
+                    setOnClickListener { if(!busy) confirmRemoval(file,cfg) }
+                }
                 row(top=8).apply {
                     add(ImageView(context).apply{setImageBitmap(bmp)},48,48)
                     add(Space(context),12,1)
                     txt(cfg.getString("title"),19,Color.WHITE,1f)
+                    add(trash,48,48)
                 }
                 txt(cfg.getString("package")+"   /   v"+cfg.getInt("version"),12)
-                txt("Opens "+cfg.getString("target"),13)
+                txt((if(cfg.optBoolean("integrated")) "Includes " else "Opens ")+cfg.getString("target"),13)
                 val pkg=cfg.getString("package")
                 val wrapperLine=txt("Checking installation...",14)
                 val targetLine=txt("Checking target...",14)
@@ -204,7 +216,7 @@ class MainActivity : Activity() {
                     val settings=btn("Open settings"){ openWrapper(pkg,false) }
                     settings.layoutParams=LinearLayout.LayoutParams(0,-2,1f)
                     cards.add(StatusCard(pkg,cfg.getString("target"),cfg.getInt("version"),
-                        wrapperLine,targetLine,grantLine,carLine,grant,settings))
+                        wrapperLine,targetLine,grantLine,carLine,grant,settings,cfg.optBoolean("integrated"),trash))
                 }
                 row().apply {
                     btn("Rebuild",half=true){ editor(null,cfg,bmp) }
@@ -258,6 +270,30 @@ class MainActivity : Activity() {
             (layoutParams as LinearLayout.LayoutParams).topMargin=0
         }
     }
+    private fun confirmRemoval(file:File,cfg:JSONObject) {
+        val pkg=cfg.getString("package")
+        val integrated=cfg.optBoolean("integrated")
+        val extra=if(integrated) " and the private copy of the imported APK" else ""
+        AlertDialog.Builder(this)
+            .setTitle("Remove "+cfg.getString("title")+"?")
+            .setMessage("This deletes the generated APK, saved settings$extra from AASM. Signing keys, exported files and installed apps are kept.")
+            .setNegativeButton("Cancel",null)
+            .setPositiveButton("Remove") { _,_ ->
+                task({
+                    require(pkgPattern.matches(pkg) && file==File(outputDir(),"$pkg.apk"))
+                    val current=profile(file)
+                    check(current.getString("package")==pkg && current.getInt("version")==cfg.getInt("version")) {
+                        "This wrapper changed. Reopen My wrappers and try again."
+                    }
+                    val state=readStatus(packageManager,pkg,current.getString("target"),current.getInt("version"))
+                    check(state.missing) { "Cannot remove a wrapper while installed or its status is unknown." }
+                    val source=integratedSource(pkg)
+                    if(integrated && source.exists()) check(source.delete()) { "Could not remove the private APK copy." }
+                    check(file.delete()) { "Could not remove the saved wrapper." }
+                }) { home(); note("Wrapper removed") }
+            }.show()
+    }
+
     private fun openWrapper(pkg:String, permission:Boolean) {
         // Match the wrapper's MAIN filter without LAUNCHER so phone shortcuts stay inactive.
         val intent=Intent(Intent.ACTION_MAIN).setClassName(pkg,"com.mag.anyauto.MainActivity")
@@ -311,7 +347,7 @@ class MainActivity : Activity() {
         return bmp
     }
     private fun readIcon(file:File)=ZipFile(file).use { z ->
-        z.getInputStream(z.getEntry(ICON_PATH)).use { BitmapFactory.decodeStream(it)!! }
+        z.getInputStream(z.getEntry(INTEGRATED_ICON)?:z.getEntry(ICON_PATH)).use { BitmapFactory.decodeStream(it)!! }
     }
     private fun pick(code:Int) {
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
@@ -342,13 +378,13 @@ class MainActivity : Activity() {
                     val info=requireNotNull(packageManager.getPackageArchiveInfo(file.path,0)) { "Select a complete APK file." }
                     val app=requireNotNull(info.applicationInfo)
                     app.sourceDir=file.path; app.publicSourceDir=file.path
-                    Target(info.packageName,app.loadLabel(packageManager).toString(),app.loadIcon(packageManager))
-                } finally {file.delete()}
+                    Target(info.packageName,app.loadLabel(packageManager).toString(),app.loadIcon(packageManager),file)
+                } catch(e:Exception) {file.delete();throw e}
             }) {editor(it)}
         }
     }
     private fun editor(target:Target?, saved:JSONObject?=null, previous:Bitmap?=null) {
-        clear();editMode=true
+        clear();editMode=true;draftApk=target?.apk
         val old=saved?.optString("package")
         val assigned=target?.pkg ?: saved?.optString("target").orEmpty()
         val opts=saved?.getJSONObject("options") ?: JSONObject()
@@ -359,11 +395,27 @@ class MainActivity : Activity() {
             },92,48)
         }
         val meta=body.panel()
+        val integrated=Switch(this).apply {
+            text="Integrated mode (experimental)"
+            isChecked=saved?.optBoolean("integrated")==true
+            isEnabled=old==null
+            minHeight=px(48)
+        }
+        if(target?.apk!=null || integrated.isChecked) {
+            meta.add(integrated)
+            meta.txt("One app with shared permissions. Only use trusted APKs you may modify. Granting Shizuku also grants access to the included app. AASM keeps a private copy for rebuilds. Some apps will not run after repackaging.",13)
+        }
         val targetId=meta.field("Target package",assigned)
         targetId.isEnabled=assigned.isEmpty()
         val title=meta.field("Launcher name",target?.title ?: saved?.getString("title").orEmpty())
         val pkg=meta.field("Wrapper package",old ?: if(assigned.isEmpty())"" else "dev.aas.launch.$assigned")
         pkg.isEnabled=old==null
+        if(target?.apk!=null) integrated.setOnCheckedChangeListener { _,on ->
+            if(pkg.text.toString() in listOf("dev.aas.launch.$assigned","dev.aas.integrated.$assigned"))
+                pkg.setText(if(on) "dev.aas.integrated.$assigned" else "dev.aas.launch.$assigned")
+            if(title.text.toString()==target.title || title.text.toString()=="${target.title} AAS")
+                title.setText(if(on) "${target.title} AAS" else target.title)
+        }
         if(old!=null) meta.txt("The package stays fixed for updates.",12)
         original=target?.let { raster(it.icon) } ?: runCatching {
             raster(packageManager.getApplicationIcon(assigned))
@@ -432,10 +484,12 @@ class MainActivity : Activity() {
             options.put("virtual_height",heights[height.selectedItemPosition])
             val config=JSONObject().put("package",id).put("title",name).put("target",assignedPkg).put("options",options)
             val image=requireNotNull(icon)
+            config.put("integrated",integrated.isChecked)
+            val inputApk=target?.apk
             task({
                 val bytes=ByteArrayOutputStream()
                 check(image.compress(Bitmap.CompressFormat.PNG,100,bytes))
-                generate(config,bytes.toByteArray())
+                generate(config,bytes.toByteArray(),inputApk)
             }) { home(); note("$name is ready. Choose Install or Export.") }
         }
     }

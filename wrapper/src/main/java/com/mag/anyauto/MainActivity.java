@@ -199,7 +199,7 @@ public final class MainActivity extends Activity implements Shell.Listener {
             startActivity(new Intent(this,PreviewActivity.class).putExtra(PreviewActivity.EXTRA_APP,target));
         });
         Button open=button("Open target",true,v->{
-            Intent launch=getPackageManager().getLaunchIntentForPackage(LauncherConfig.target());
+            Intent launch=LauncherConfig.launchIntent(this);
             try {
                 if(launch!=null) startActivity(launch); else toast("Install the target app first.");
             } catch(ActivityNotFoundException | SecurityException e) {toast("Unable to open the target app.");}
@@ -263,7 +263,7 @@ public final class MainActivity extends Activity implements Shell.Listener {
                 && "dev.aas.patcher".equals(getCallingPackage());
         if (!Intent.ACTION_MAIN.equals(intent.getAction()) || !intent.hasCategory(Intent.CATEGORY_LAUNCHER)) return;
         if (Prefs.phoneLaunch(this)==1) {
-            Intent launch = getPackageManager().getLaunchIntentForPackage(LauncherConfig.target());
+            Intent launch = LauncherConfig.launchIntent(this);
             if (launch == null) return;
             try {
                 startActivity(launch);

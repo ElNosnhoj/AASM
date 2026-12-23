@@ -11,13 +11,17 @@ public final class LauncherConfig extends Application {
     private static final Properties profile = new Properties();
     public void onCreate() {
         super.onCreate();
-        try (InputStream in = getAssets().open("profile.properties")) {
+        initialize(this);
+    }
+    static synchronized void initialize(Context context) {
+        if (!profile.isEmpty()) return;
+        try (InputStream in = context.getAssets().open("profile.properties")) {
             profile.load(in);
         } catch (IOException e) {
             Log.w("AAS", "No assigned launcher profile", e);
             return;
         }
-        applyProfile(this, false);
+        applyProfile(context, false);
     }
 
     static final String[] RUNTIME = {"full_screen","stretch_portrait","keep_phone_on",
@@ -37,8 +41,15 @@ public final class LauncherConfig extends Application {
         edit.apply();
     }
     public static String target() { return profile.getProperty("target", ""); }
+    static Intent launchIntent(Context context) {
+        String component=profile.getProperty("embedded_component");
+        if (component != null)
+            return Intent.makeMainActivity(new ComponentName(context.getPackageName(),component))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return context.getPackageManager().getLaunchIntentForPackage(target());
+    }
     public static ComponentName resolve(Context context) {
-        Intent launch = context.getPackageManager().getLaunchIntentForPackage(target());
+        Intent launch = launchIntent(context);
         return launch == null ? null : launch.getComponent();
     }
 }

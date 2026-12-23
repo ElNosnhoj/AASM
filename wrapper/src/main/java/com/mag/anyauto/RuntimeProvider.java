@@ -8,7 +8,7 @@ import java.util.Map;
 
 /** AASM can pull the nine live preferences. No writes, credentials or other state. */
 public final class RuntimeProvider extends ContentProvider {
-    @Override public boolean onCreate() { return true; }
+    @Override public boolean onCreate() { LauncherConfig.initialize(getContext()); return true; }
 
     @Override public Cursor query(Uri uri, String[] projection, String selection, String[] args, String order) {
         if (!"dev.aas.patcher".equals(getCallingPackage()) || !"/settings".equals(uri.getPath()))

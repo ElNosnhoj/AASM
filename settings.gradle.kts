@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "AAS-Manager"
-include(":app",":wrapper")
+include(":app",":wrapper",":integrated")

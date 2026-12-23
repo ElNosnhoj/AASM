@@ -5,7 +5,7 @@ import android.content.pm.PackageInfo
 import android.os.Build
 
 internal data class Status(
-    val wrapper:String, val installed:Boolean, val target:String, val hasTarget:Boolean,
+    val wrapper:String, val installed:Boolean, val missing:Boolean, val target:String, val hasTarget:Boolean,
     val permission:String, val allowed:Boolean, val source:String, val play:Boolean, val canRequest:Boolean
 )
 
@@ -19,9 +19,16 @@ internal fun readStatus(pm:PackageManager,pkg:String,target:String,version:Int):
         if(Build.VERSION.SDK_INT>=30) pm.getInstallSourceInfo(id).installingPackageName
         else pm.getInstallerPackageName(id)
     }.getOrNull()
-    val app=info(pkg)
+    var missing=false
+    val app=try {
+        pm.getPackageInfo(pkg,0)
+    } catch (_:PackageManager.NameNotFoundException) {
+        missing=true
+        null
+    } catch (_:RuntimeException) { null }
     val installed=app!=null
     val wrapper=when {
+        app==null && !missing -> "Wrapper status unavailable"
         app==null -> "Wrapper · Not installed"
         app.longVersionCode<version -> "Wrapper · Installed v${app.longVersionCode} · Update ready"
         else -> "Wrapper · Installed v${app.longVersionCode}"
@@ -50,6 +57,6 @@ internal fun readStatus(pm:PackageManager,pkg:String,target:String,version:Int):
         installer==null -> "Unknown"
         else -> installer
     }
-    return Status(wrapper,installed,targetText,hasTarget,permission,allowed,
+    return Status(wrapper,installed,missing,targetText,hasTarget,permission,allowed,
         "Car install source · "+car,installer==PLAY,available && !allowed)
 }
