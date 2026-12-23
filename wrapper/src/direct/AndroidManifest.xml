@@ -8,7 +8,7 @@
     <application>
         <meta-data android:name="androidx.car.app.minCarApiLevel" tools:node="remove"/>
         <service android:name=".car.AnyAutoService" tools:node="remove"/>
-        <service android:name=".car.DirectService" android:exported="true">
+        <service android:name=".car.DirectService_000000000000000000000000" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="com.google.android.gms.car.category.CATEGORY_PROJECTION"/>

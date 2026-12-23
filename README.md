@@ -1,4 +1,4 @@
-# AAS Manager 0.27 experimental
+# AAS Manager 0.29 experimental
 
 Android prototype for parked testing with the Android Auto Desktop Head Unit. The app module generates separate launchers based on a modified copy of GitMag/AnyAuto (AAS 0.17.2, GPLv3, see LICENSE). Signing and APK packaging code is adapted from Android Auto Maker (AAM). The wrapper module builds the embedded template. Standalone mode leaves the target installed separately. Integrated mode is an experimental build option for imported APKs.
 
@@ -14,6 +14,8 @@ Modified by Nosnhoj on 2026-12-23. Distributed under [GPL-3.0-only](LICENSE).
 Direct launch, full screen, portrait stretching on supported devices, and car keyboard are on. New wrappers enable AAS overlays and the sidebar, with the sidebar initially collapsed. Build and Rebuild control these defaults, sidebar side and floating button location. Install a 0.27 wrapper to sync these settings. In an updated wrapper, turn off Show sidebar to collapse it. The screen-blanking toast is removed. Resolution follows the head unit. Keeping the phone screen on, pointer buttons and auto checks are off. Display blanking can leave the phone unlocked. Close exits the standalone session. Android Auto always opens the assigned app directly. A missing target shows installation guidance. The sidebar only has Keyboard, Close and Hide.
 
 ### Direct Touch and Legacy
+
+Starting with 0.29, each Direct Touch wrapper gets a service name derived from its wrapper package ID. Rebuild and install existing wrappers once to use distinct names. Subsequent updates keep that identity. Legacy is unchanged.
 
 Direct Touch is on by default for new standalone and integrated wrappers and profiles without a saved input choice. Rebuilds keep an explicit selection. For incompatible hosts, turn off **Direct Touch**, rebuild and install the update to use Legacy. Builds without the optional SDK automatically use Legacy. Installed wrappers keep their current mode until updated.
 

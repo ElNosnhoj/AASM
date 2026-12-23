@@ -55,6 +55,10 @@ internal fun patch(data: ByteArray, pkg: String, title: String, version: Int): B
     val it = doc.recursiveElements()
     while (it.hasNext()) {
         val element = it.next() as? ResXmlElement ?: continue
+        if (element.equalsName("service")) {
+            val attr = element.searchAttributeByName("name")
+            if (attr != null && attr.valueAsString == DIRECT_TEMPLATE) attr.setValueAsString(directName(pkg))
+        }
         if (element.equalsName("application") || element.equalsName("service") &&
             element.searchAttributeByName("name")?.valueAsString?.endsWith(".AnyAutoService")==true) {
             element.getOrCreateAndroidAttribute("label",0x01010001).setValueAsString(title)
@@ -118,7 +122,8 @@ fun Context.generate(config: JSONObject, png: ByteArray, source:File?=null): Fil
                             val bytes=when (name) {
                                 "AndroidManifest.xml" -> patch(base.readBytes(),pkg,title,version)
                                 ICON_PATH -> { iconFound = true; png }
-                                else -> base.readBytes()
+                                else -> if (config.optBoolean("direct") && name.matches(Regex("classes[0-9]*[.]dex")))
+                                    directDex(base.readBytes(),pkg) else base.readBytes()
                             }
                             zip.addBytes(name,bytes,entry.method==ZipEntry.STORED || name=="resources.arsc")
                         }

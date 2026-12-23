@@ -16,7 +16,7 @@ import com.mag.anyauto.Mirror;
 import com.mag.anyauto.Shell;
 
 /** Separate from the template service. Only packaged by the direct build variant. */
-public final class DirectService extends CarActivityService {
+public final class DirectService_000000000000000000000000 extends CarActivityService {
     @Override public Class<? extends CarActivity> getCarActivity() { return Host.class; }
 
     public static final class Host extends CarActivity implements SurfaceHolder.Callback, Mirror.Nav {

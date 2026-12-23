@@ -68,14 +68,14 @@ private fun combinedManifest(source:ZipFile,template:ZipFile,pkg:String,title:St
     for(node in extra.manifestElement.children().filter { it.name=="queries" }.flatMap { it.children() })
         queries.newElement(node.name).merge(node)
     val names=setOf("$BASE.MainActivity","$BASE.PreviewActivity","$BASE.HelpActivity",
-        "$BASE.car.AnyAutoService","$BASE.car.DirectService","$BASE.RuntimeProvider","rikka.shizuku.ShizukuProvider",
+        "$BASE.car.AnyAutoService",directName(pkg),"$BASE.RuntimeProvider","rikka.shizuku.ShizukuProvider",
         "com.google.android.gms.car.application","androidx.car.app.minCarApiLevel","moe.shizuku.client.V3_SUPPORT")
     for(node in extra.applicationElement.children().filter { it.attr("name") in names }) {
         val copy=app.newElement(node.name)
         copy.merge(node)
         if(node.name=="service") copy.removeAttributesWithName("icon")
     }
-    val carService=if(props.getProperty("direct")=="true") "$BASE.car.DirectService" else "$BASE.car.AnyAutoService"
+    val carService=if(props.getProperty("direct")=="true") directName(pkg) else "$BASE.car.AnyAutoService"
     require(app.children().any { it.attr("name")==carService }) { "Missing AAS car service." }
     doc.refresh()
     return doc.bytes
@@ -139,7 +139,9 @@ internal fun mergeApk(source:ZipFile,template:ZipFile,out:ZipOutputStream,pkg:St
         when {
             dex.matches(e.name) -> {
                 last++
-                include(template,e,"classes$last.dex")
+                if (props.getProperty("direct")=="true")
+                    out.addBytes("classes$last.dex",directDex(template.data(e.name),pkg),e.method==ZipEntry.STORED)
+                else include(template,e,"classes$last.dex")
             }
             e.name.startsWith("res/") -> {
                 val path=AAS_PREFIX+e.name.removePrefix("res/")
