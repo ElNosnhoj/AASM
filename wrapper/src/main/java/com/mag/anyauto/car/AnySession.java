@@ -27,8 +27,8 @@ import com.mag.anyauto.Shell;
 public final class AnySession extends Session {
     // Session teardown and projection loss can arrive in either order. Never treat a
     // hidden surface, Maps switch or session recreation as a disconnect on its own.
-    private static final class Disconnect implements DefaultLifecycleObserver, Observer<Integer> {
-        final CarContext car;
+    static final class Disconnect implements DefaultLifecycleObserver, Observer<Integer> {
+        final android.content.Context car;
         final Mirror session;
         final LiveData<Integer> connection;
         final Handler main = new Handler(Looper.getMainLooper());
@@ -36,7 +36,7 @@ public final class AnySession extends Session {
         boolean projected, offline, ending, done;
         int mode;
 
-        Disconnect(CarContext car, Mirror session) {
+        Disconnect(android.content.Context car, Mirror session) {
             this.car = car;
             this.session = session;
             connection = new CarConnection(car.getApplicationContext()).getType();
@@ -50,7 +50,10 @@ public final class AnySession extends Session {
             if (ending && offline) finish(mode);
         }
 
-        @Override public void onDestroy(@NonNull LifecycleOwner owner) {
+        @Override public void onDestroy(@NonNull LifecycleOwner owner) { end(); }
+
+        void end() {
+            if (done || ending) return;
             mode = Prefs.disconnectMode(car.getApplicationContext());
             ending = true;
             if (mode == 0 || !projected || offline) finish(offline ? mode : 0);

@@ -1,0 +1,4 @@
+<automotiveApp>
+    <uses name="service"/>
+    <uses name="projection"/>
+</automotiveApp>

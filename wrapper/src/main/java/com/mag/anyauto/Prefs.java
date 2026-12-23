@@ -98,7 +98,35 @@ public final class Prefs {
         p(c).edit().remove(LAST).apply();
     }
 
-    /** AnyAuto's navigation bar on the car screen (Back, Apps, Keyboard, Close, Hide); default shown. */
+    public static boolean overlays(Context c) { return p(c).getBoolean("aas_overlays",true); }
+    static void setOverlays(Context c,boolean on) { p(c).edit().putBoolean("aas_overlays",on).apply(); }
+    static boolean forceSurface(Context c) { return p(c).getBoolean("force_surface",false); }
+    static void setForceSurface(Context c,boolean on) { p(c).edit().putBoolean("force_surface",on).apply(); }
+    static boolean traceInput(Context c) { return p(c).getBoolean("trace_input",false); }
+    static void setTraceInput(Context c,boolean on) { p(c).edit().putBoolean("trace_input",on).apply(); }
+
+    public static boolean sidebarEnabled(Context c) { return p(c).getBoolean("sidebar_enabled",true); }
+    static void setSidebarEnabled(Context c,boolean on) { p(c).edit().putBoolean("sidebar_enabled",on).apply(); }
+    public static int buttonLocation(Context c) { return Math.max(0,Math.min(4,p(c).getInt("button_location",0))); }
+    static void setButtonLocation(Context c,int index) { p(c).edit().putInt("button_location",index).apply(); }
+
+    enum Timing {
+        TAP("tap_ms",40,10,16,25,40,60), RELEASE("release_ms",150,60,80,100,120,150,200);
+        final String key;
+        final int fallback;
+        final int[] values;
+        Timing(String key,int fallback,int... values) {
+            this.key=key; this.fallback=fallback; this.values=values;
+        }
+        int value(Context c) {
+            int ms=p(c).getInt(key,fallback);
+            for(int v:values) if(v==ms) return ms;
+            return fallback;
+        }
+        void save(Context c,int i) { p(c).edit().putInt(key,values[i]).apply(); }
+    }
+
+    // Remember the expanded state separately while the sidebar is disabled.
     public static boolean navBar(Context c) {
         return p(c).getBoolean(NAV_BAR, false);
     }

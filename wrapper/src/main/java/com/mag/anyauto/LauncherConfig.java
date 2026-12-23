@@ -30,6 +30,8 @@ public final class LauncherConfig extends Application {
     static void applyProfile(Context context, boolean reset) {
         SharedPreferences prefs = context.getSharedPreferences("anyauto", MODE_PRIVATE);
         SharedPreferences.Editor edit = prefs.edit();
+        if (reset) edit.remove("force_surface").remove("aas_overlays").remove("trace_input").remove("sidebar_enabled").remove("button_location")
+                .remove(Prefs.Timing.TAP.key).remove(Prefs.Timing.RELEASE.key);
         for (String key : RUNTIME) {
             if (!profile.containsKey(key)) continue;
             String value = profile.getProperty(key);
@@ -40,6 +42,7 @@ public final class LauncherConfig extends Application {
         }
         edit.apply();
     }
+    static boolean direct() { return Boolean.parseBoolean(profile.getProperty("direct","false")); }
     public static String target() { return profile.getProperty("target", ""); }
     static Intent launchIntent(Context context) {
         String component=profile.getProperty("embedded_component");

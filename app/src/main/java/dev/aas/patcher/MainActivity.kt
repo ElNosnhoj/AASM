@@ -203,6 +203,7 @@ class MainActivity : Activity() {
                     add(trash,48,48)
                 }
                 txt(cfg.getString("package")+"   /   v"+cfg.getInt("version"),12)
+                if(cfg.optBoolean("direct")) txt("Direct touch · Experimental",13,mint)
                 txt((if(cfg.optBoolean("integrated")) "Includes " else "Opens ")+cfg.getString("target"),13)
                 val pkg=cfg.getString("package")
                 val wrapperLine=txt("Checking installation...",14)
@@ -411,6 +412,17 @@ class MainActivity : Activity() {
             meta.add(integrated)
             meta.txt("One app with shared permissions. Only use trusted APKs you may modify. Granting Shizuku also grants access to the included app. AASM keeps a private copy for rebuilds. Some apps will not run after repackaging.",13)
         }
+        val directAvailable=assets.list("")?.toSet()?.containsAll(listOf("direct-launcher.bin","direct-integrated.bin"))==true
+        val direct=Switch(this).apply {
+            text="Direct touch (experimental)"
+            isChecked=saved?.optBoolean("direct")==true
+            minHeight=px(48)
+        }
+        if(directAvailable || direct.isChecked) {
+            meta.add(direct)
+            meta.txt(if(directAvailable) "Use the hosted touch screen for parked DHU tests. If it is missing from Android Auto, turn this off and rebuild to restore template mode."
+                else "Direct SDK missing. Turn off Direct touch to use template mode.",13)
+        }
         val targetId=meta.field("Target package",assigned)
         targetId.isEnabled=assigned.isEmpty()
         val title=meta.field("Launcher name",target?.title ?: saved?.getString("title").orEmpty())
@@ -491,6 +503,11 @@ class MainActivity : Activity() {
             val config=JSONObject().put("package",id).put("title",name).put("target",assignedPkg).put("options",options)
             val image=requireNotNull(icon)
             config.put("integrated",integrated.isChecked)
+            config.put("direct",direct.isChecked)
+            if(direct.isChecked && !directAvailable) {
+                note("Direct SDK missing. Turn off Direct touch to use template mode.")
+                return@btn
+            }
             val inputApk=target?.apk
             task({
                 val bytes=ByteArrayOutputStream()

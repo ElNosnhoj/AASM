@@ -123,7 +123,7 @@ final class Compositor implements SurfaceTexture.OnFrameAvailableListener {
     private int program, aPos, aTex, uTexM, texture;
     private int program2, aPos2, aTex2, uTexM2, overlayTex, navTex;
     private final Rect nav = new Rect();
-    private boolean navAppOpen, navReady, navRight;
+    private boolean navAppOpen, navReady, navRight, floatingButton;
     private int navSkip;
     private int navPressed = -1;
     private final Runnable navRelease = () -> {
@@ -266,10 +266,11 @@ final class Compositor implements SurfaceTexture.OnFrameAvailableListener {
      * edge or the left; its buttons start {@code skipTop} px below the rect's top (on the right,
      * below Android Auto's own button). All buttons are dimmed while no app is open.
      */
-    void nav(Rect r, int skipTop, boolean right, boolean appOpen) {
+    void nav(Rect r, int skipTop, boolean right, boolean appOpen, boolean floating) {
         Rect copy = new Rect(r);
         gl.post(() -> {
-            if (copy.equals(nav) && skipTop == navSkip && right == navRight && appOpen == navAppOpen) return;
+            if (copy.equals(nav) && skipTop == navSkip && right == navRight && appOpen == navAppOpen && floating == floatingButton) return;
+            floatingButton = floating;
             nav.set(copy);
             navSkip = skipTop;
             navRight = right;
@@ -432,7 +433,12 @@ final class Compositor implements SurfaceTexture.OnFrameAvailableListener {
         }
         if (!nav.isEmpty() && navReady) {
             GLES20.glViewport(nav.left, surfaceH - nav.bottom, nav.width(), nav.height());
+            if (floatingButton) {
+                GLES20.glEnable(GLES20.GL_BLEND);
+                GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA);
+            }
             quadWith(program2, aPos2, aTex2, uTexM2, GLES20.GL_TEXTURE_2D, navTex, FLIP_Y);
+            if (floatingButton) GLES20.glDisable(GLES20.GL_BLEND);
         }
         if (cursorShown && cursorDpi > 0) {
             // centred on the point; Android bitmaps are premultiplied
@@ -539,6 +545,19 @@ final class Compositor implements SurfaceTexture.OnFrameAvailableListener {
         navReady = false;
         if (nav.isEmpty()) return;
         int w = nav.width(), h = nav.height();
+        if (floatingButton) {
+            Bitmap button = Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(button);
+            Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+            bg.setColor(0xDD20232A);
+            canvas.drawCircle(w/2f,h/2f,w/2f,bg);
+            Drawable icon = context.getDrawable(R.drawable.ic_nav_bar).mutate();
+            icon.setTint(Color.WHITE);
+            icon.setBounds(w/4,h/4,w-w/4,h-h/4);
+            icon.draw(canvas);
+            uploadNav(button);
+            return;
+        }
         float s = dpi / 160f, pad = navPad(dpi);
         float slot = (h - navSkip - 2 * pad) / NAV_ICONS.length;
         if (slot <= 0) return;
@@ -582,6 +601,10 @@ final class Compositor implements SurfaceTexture.OnFrameAvailableListener {
             }
         }
 
+        uploadNav(b);
+    }
+
+    private void uploadNav(Bitmap b) {
         makeCurrent(window != EGL14.EGL_NO_SURFACE ? window : pbuffer);
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, navTex);
         GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, b, 0);

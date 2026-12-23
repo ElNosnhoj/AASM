@@ -736,6 +736,19 @@ public final class DisplayService extends IDisplayService.Stub {
     }
 
     @Override
+    public void timedTouch(MotionEvent event, int kind, long received, long worker, long sent) {
+        long service = SystemClock.uptimeMillis();
+        int id = displayId;
+        boolean submitted = id >= 0 && inject(event, id);
+        long finish = SystemClock.uptimeMillis();
+        event.recycle();
+        Log.i("AAS.Input", (kind == 2 ? "direct" : kind == 1 ? "tap" : "scroll") + " queue=" + (worker-received)
+                + " prepare=" + (sent-worker) + " binder=" + (service-sent)
+                + " inject=" + (finish-service) + " total=" + (finish-received)
+                + " ms submitted=" + submitted);
+    }
+
+    @Override
     public void touch(MotionEvent event) {
         int id = displayId;
         if (id >= 0) inject(event, id);
@@ -754,7 +767,7 @@ public final class DisplayService extends IDisplayService.Stub {
         }
     }
 
-    private void inject(InputEvent e, int id) {
+    private boolean inject(InputEvent e, int id) {
         try {
             if (inject == null) {
                 // InputManagerGlobal holds injectInputEvent from Android 14 on, InputManager before
@@ -769,10 +782,11 @@ public final class DisplayService extends IDisplayService.Stub {
                 setDisplayId = InputEvent.class.getMethod("setDisplayId", int.class);
             }
             setDisplayId.invoke(e, id);
-            inject.invoke(inputManager, e, 0); // INJECT_INPUT_EVENT_MODE_ASYNC
+            return Boolean.TRUE.equals(inject.invoke(inputManager, e, 0)); // INJECT_INPUT_EVENT_MODE_ASYNC
         } catch (Throwable t) {
             lastError = "input: " + describe(t);
             Log.w(TAG, lastError, t);
+            return false;
         }
     }
 

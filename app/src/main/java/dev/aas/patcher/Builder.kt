@@ -82,11 +82,13 @@ fun Context.generate(config: JSONObject, png: ByteArray, source:File?=null): Fil
     val previous = if (file.exists()) profile(file) else null
     require(previous==null || previous.getString("target")==target) { "That ID belongs to another target." }
     val integrated=config.optBoolean("integrated")
+    val prefix=if(config.optBoolean("direct")) "direct-" else ""
     require(previous==null || previous.optBoolean("integrated")==integrated) { "Use a different package ID for this mode." }
     val version = (previous?.getInt("version") ?: 0)+1
     config.put("version",version)
     val props = Properties()
     props["target"]=target
+    props["direct"]=config.optBoolean("direct").toString()
     val settings = config.getJSONObject("options")
     for (name in settings.keys()) props[name]=settings.get(name).toString()
     val work = File.createTempFile("aas","tmp",cacheDir)
@@ -100,14 +102,14 @@ fun Context.generate(config: JSONObject, png: ByteArray, source:File?=null): Fil
         ZipOutputStream(raw.outputStream().buffered()).use { zip ->
             if(integrated) {
                 val payload=File(work,"payload.apk")
-                assets.open("integrated.bin").use { input->payload.outputStream().use { input.copyTo(it) } }
+                assets.open(prefix+"integrated.bin").use { input->payload.outputStream().use { input.copyTo(it) } }
                 val input=source?:integratedSource(pkg)
                 require(input.isFile) { "Original APK missing. Import it again." }
                 ZipFile(input).use { original ->
                     ZipFile(payload).use { extra -> mergeApk(original,extra,zip,pkg,title,version,props,png) }
                 }
             } else {
-                assets.open("launcher.bin").use { input ->
+                assets.open(prefix+"launcher.bin").use { input ->
                     ZipInputStream(input.buffered()).use { base ->
                         while (true) {
                             val entry=base.nextEntry ?: break

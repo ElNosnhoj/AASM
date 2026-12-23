@@ -83,4 +83,5 @@ interface IDisplayService {
     // the phone's own), and only for activities started after it is set. Returns "ok" or the error.
     String stretchApps(in String[] put, in String[] remove) = 17;
     void disconnect(int mode, String targetPackage) = 18;
+    oneway void timedTouch(in MotionEvent event, int kind, long received, long worker, long sent) = 19;
 }

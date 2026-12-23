@@ -1,8 +1,8 @@
-# AAS Manager 0.21 experimental
+# AAS Manager 0.24 experimental
 
 Android prototype for parked testing with the Android Auto Desktop Head Unit. The app module generates separate launchers based on a modified copy of GitMag/AnyAuto (AAS 0.17.2, GPLv3, see LICENSE). Signing and APK packaging code is adapted from Android Auto Maker (AAM). The wrapper module builds the embedded template. Standalone mode leaves the target installed separately. Integrated mode is an experimental build option for imported APKs.
 
-Modified by Nosnhoj on 2026-12-22. Distributed under [GPL-3.0-only](LICENSE).
+Modified by Nosnhoj on 2026-12-23. Distributed under [GPL-3.0-only](LICENSE).
 
 ## Try it
 
@@ -11,7 +11,29 @@ Modified by Nosnhoj on 2026-12-22. Distributed under [GPL-3.0-only](LICENSE).
 3. Start Shizuku and open each launcher on the phone to grant access. Test with the DHU. Android Auto availability depends on the host and installation policy.
 4. Select Rebuild on the saved wrapper and build an update to change its icon or settings. The package stays fixed for updates. Clearing patcher storage or uninstalling the patcher loses the signing key. Exported APKs do not back it up.
 
-Direct launch, full screen, portrait stretching on supported devices, and car keyboard are on. New wrappers hide the sidebar. For an existing wrapper, turn off Show navigation bar and install the rebuilt update. The screen-blanking toast is removed. Resolution follows the head unit. Keeping the phone screen on, pointer buttons and auto checks are off. Display blanking can leave the phone unlocked. Close exits the standalone session. Android Auto always opens the assigned app directly. A missing target shows installation guidance. The sidebar only has Keyboard, Close and Hide.
+Direct launch, full screen, portrait stretching on supported devices, and car keyboard are on. New wrappers hide the sidebar. In an updated wrapper, turn off Show sidebar to collapse it. The screen-blanking toast is removed. Resolution follows the head unit. Keeping the phone screen on, pointer buttons and auto checks are off. Display blanking can leave the phone unlocked. Close exits the standalone session. Android Auto always opens the assigned app directly. A missing target shows installation guidance. The sidebar only has Keyboard, Close and Hide.
+
+### Direct touch in 0.24
+
+For parked DHU testing, enable **Direct touch (experimental)** when creating or rebuilding a standalone or integrated APK. Install the generated update. Turn the switch off and rebuild to return to the navigation template. Existing profiles default to template mode. The switch is independent of Integrated mode.
+
+Direct uses a hosted SurfaceView and forwards the original pointer actions and positions to the virtual display. It uses the available surface, has no template action strip and places the optional sidebar opener at top right by default. Tap duration, scroll release and template pointer controls only apply in template mode. Enable Touch timing diagnostics for the AAS.Input log. Direct measures from the view callback to injection submission, excluding host input and rendering time.
+
+The experimental variants depend on an unofficial SDK and may be unavailable on some hosts. The archive is excluded from Git. Local builds without it still produce both template modes. To include Direct, supply an authorized copy of [Fermata's aauto.aar](https://github.com/AndreyPavlenko/Fermata/tree/master/fermata/lib/auto) at `local-sdk/aauto.aar` before building. Tested SHA-256 `99337c3b591ac9670c12b508da38886aedba61dd494f39f5f166f02580ec584b`. Review third-party licensing before redistribution.
+
+### Runtime controls in 0.23
+
+Rebuild and update each installed launcher once. In Open settings, these options apply without rebuilding again.
+
+- **Display → Force full surface** ignores stale dashboard bounds, using the full surface supplied by the host. It overrides Full screen in the car. A true split view may crop content. An expanded sidebar still reserves its own width.
+- **Controls → Enable AAS overlays** defaults to on. Turn it off to remove the sidebar, floating opener, Back action and pointer controls together. Android Auto owns its system UI. This experimental layout uses an empty action strip via an internal Car App 1.7.0 constructor. If the host rejects it, turn overlays back on from the phone and reopen the car session.
+- **Controls → Touch timing diagnostics** defaults to off. In a parked DHU session, use `adb logcat -s AAS.Input:I` to see queue, preparation, Binder and injection submission times for tap and drag starts. These times exclude recognition before the Android Auto callback and rendering after submission. Reset to defaults restores overlays and disables force mode and logging.
+
+### Sidebar and touch timing
+
+Rebuild and install each wrapper once, then use Open settings → Controls. Disable Enable sidebar to remove both the bar and its opener. With the sidebar enabled, Hide collapses it and restores the opener. Automatic uses the Android Auto action strip. The four manual locations draw the button inside the available full-width car surface. Android Auto requires an action in its strip, so Back can appear when the opener is absent and pointer buttons are off.
+
+Tap duration sets the simulated press length (40 ms by default). Scroll release delay sets the wait after the last scroll movement (150 ms by default). Try 16 ms and 80 ms while parked. Increase the respective value if taps are missed or a swipe breaks into separate gestures. Runtime-only controls persist across in-place updates. Reset to defaults restores Automatic, enables the sidebar feature and restores both timing defaults. The installed profile determines initial expansion and side.
 
 ## Integrated mode (experimental)
 

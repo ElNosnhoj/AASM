@@ -173,6 +173,9 @@ public final class Mirror implements Touch.Sink, Shell.Listener {
     private final Rect content = new Rect();
     private int virtualW, virtualH, virtualDpi; // virtual display size/dpi (supersampled when > content)
     private float contentScale = 1f;
+    private final Rect floating = new Rect();
+    private volatile boolean barVisible;
+    public boolean sidebarVisible() { return barVisible; }
     private final Rect navBar = new Rect(); // the car's navigation bar, or empty
     private int navSkip;                    // px at its top without buttons (under Android Auto's button)
     private boolean navRight;
@@ -217,7 +220,15 @@ public final class Mirror implements Touch.Sink, Shell.Listener {
     private static volatile Mirror newest;
     private static final CopyOnWriteArrayList<Runnable> carListeners = new CopyOnWriteArrayList<>();
 
+    private final boolean direct;
+    private DirectInput directInput;
+
     public Mirror(Context context, Listener listener, boolean car) {
+        this(context, listener, car, false);
+    }
+
+    public Mirror(Context context, Listener listener, boolean car, boolean direct) {
+        this.direct = direct;
         this.context = context.getApplicationContext();
         this.listener = listener;
         this.car = car;
@@ -225,6 +236,7 @@ public final class Mirror implements Touch.Sink, Shell.Listener {
         thread.start();
         io = new Handler(thread.getLooper());
         touch = new Touch(io, this);
+        if (direct) directInput = new DirectInput();
         Shell.addListener(this);
         newest = this;
     }
@@ -317,6 +329,7 @@ public final class Mirror implements Touch.Sink, Shell.Listener {
                 done.countDown();
                 return;
             }
+            if (direct) directInput.cancel(this);
             letGo();
             screen = null;
             if (car) resetAreas();
@@ -361,24 +374,39 @@ public final class Mirror implements Touch.Sink, Shell.Listener {
 
     /** Android Auto's own button: shows or hides the navigation bar. */
     public void toggleNav() {
-        Prefs.setNavBar(context, !Prefs.navBar(context));
+        if (!Prefs.overlays(context) || !Prefs.sidebarEnabled(context) || barVisible) return;
+        Prefs.setNavBar(context, true);
         io.post(this::applyContent);
         main.post(listener::onMirrorChanged);
     }
 
+    private void renderControls(boolean open) {
+        compositor.nav(floating.isEmpty() ? navBar : floating, navSkip, navRight, open, !floating.isEmpty());
+    }
+
     // ---- input in screen-surface coordinates (the car's or the preview's)
 
+    private boolean traceInput;
+    private long callbackAt, workerAt;
+    private boolean tapCallback;
+
     public void click(float x, float y) {
+        long received = SystemClock.uptimeMillis();
         io.post(() -> {
+            callbackAt = received;
+            workerAt = SystemClock.uptimeMillis();
+            tapCallback = true;
             // a touch screen as well (some cars have both): its taps aren't the end of pan mode
             if (panning) panTouched = true;
-            tap(x, y);
+            try { tap(x, y); }
+            finally { callbackAt = 0; }
         });
     }
 
     /** A tap at a point of the screen surface: the navigation bar's, or the app's (worker thread). */
     private void tap(float x, float y) {
-        if (navBar.contains((int) x, (int) y)) navTap(Compositor.navButton(navBar, navSkip, dpi, y));
+        if (floating.contains((int)x,(int)y)) toggleNav();
+        else if (navBar.contains((int) x, (int) y)) navTap(Compositor.navButton(navBar, navSkip, dpi, y));
         else if (content.contains((int) x, (int) y))
             touch.click((x - content.left) * contentScale, (y - content.top) * contentScale);
     }
@@ -390,7 +418,7 @@ public final class Mirror implements Touch.Sink, Shell.Listener {
      */
     public void panMode(boolean on) {
         io.post(() -> {
-            if (on == panning) return;
+            if (on == panning || !Prefs.overlays(context)) return;
             panning = on;
             io.removeCallbacks(hidePointer);
             io.removeCallbacks(pointerClick);
@@ -706,9 +734,14 @@ public final class Mirror implements Touch.Sink, Shell.Listener {
 
     /** A drag's distances; in pan mode, the knob's or touchpad's (they move the pointer). */
     public void scroll(float dx, float dy) {
+        long received = SystemClock.uptimeMillis();
         io.post(() -> {
+            callbackAt = received;
+            workerAt = SystemClock.uptimeMillis();
+            tapCallback = false;
             if (panning) movePointer(dx, dy);
             else touch.scroll(dx * contentScale, dy * contentScale);
+            callbackAt = 0;
         });
     }
 
@@ -736,7 +769,25 @@ public final class Mirror implements Touch.Sink, Shell.Listener {
     }
 
     /** A real touch, passed through as it is (the preview's "Direct" mode). */
-    void raw(MotionEvent e) {
+    public void raw(MotionEvent e) {
+        if (direct) {
+            long received = SystemClock.uptimeMillis();
+            MotionEvent event = MotionEvent.obtainNoHistory(e);
+            if (!io.post(() -> {
+                try {
+                    callbackAt = received;
+                    workerAt = SystemClock.uptimeMillis();
+                    tapCallback = false;
+                    int x = (int)event.getX(), y = (int)event.getY();
+                    directInput.forward(event, content, contentScale,
+                        floating.contains(x,y) || navBar.contains(x,y), this, this::tap);
+                } finally {
+                    callbackAt = 0;
+                    event.recycle();
+                }
+            })) event.recycle();
+            return;
+        }
         MotionEvent copy = MotionEvent.obtain(e);
         copy.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
         io.post(() -> {
@@ -784,7 +835,7 @@ public final class Mirror implements Touch.Sink, Shell.Listener {
     public static void settingsChanged() {
         Mirror m = carShowing;
         if (m == null) return;
-        if (m.buttonsOn && !Prefs.pointerButtons(m.context)) m.pointerButtons(false);
+        if (m.buttonsOn && (!Prefs.overlays(m.context) || !Prefs.pointerButtons(m.context))) m.pointerButtons(false);
         m.io.post(m::applyContent);
         m.main.post(m.listener::onMirrorChanged); // Android Auto's buttons (Pointer)
     }
@@ -807,6 +858,7 @@ public final class Mirror implements Touch.Sink, Shell.Listener {
         if (newest == this) newest = null;
         io.post(() -> {
             touch.cancel();
+            if (direct) directInput.cancel(this);
             IDisplayService s = pushedTo;
             synchronized (DISPLAY) {
                 if (owner == this) {
@@ -894,8 +946,12 @@ public final class Mirror implements Touch.Sink, Shell.Listener {
         }
         try {
             // a finger on the car screen wakes the phone again if the user had put it to sleep
-            if (car && e.getActionMasked() == MotionEvent.ACTION_DOWN) s.keepRunning(true);
-            s.touch(e);
+            boolean down = car && e.getActionMasked() == MotionEvent.ACTION_DOWN;
+            // Both calls are one-way on the same Binder. Do not queue power work before input.
+            if (down && traceInput && callbackAt != 0)
+                s.timedTouch(e, direct ? 2 : tapCallback ? 1 : 0, callbackAt, workerAt, SystemClock.uptimeMillis());
+            else s.touch(e);
+            if (down) s.keepRunning(true);
         } catch (RemoteException ex) {
             lost(s);
         } finally {
@@ -931,7 +987,7 @@ public final class Mirror implements Touch.Sink, Shell.Listener {
             compositor.release();
             compositor = new Compositor(context);
             if (!content.isEmpty()) compositor.content(content, virtualW, virtualH, dpi);
-            compositor.nav(navBar, navSkip, navRight, launched != null);
+            renderControls(launched != null);
             updateOverlay(problem);
             if (px >= 0) showPointer(pointerShown);
             pushedW = -1; // the next sync gives the display the new input
@@ -990,11 +1046,22 @@ public final class Mirror implements Touch.Sink, Shell.Listener {
 
     /** Stable area, else visible area, else the whole surface (an area must fit the surface). */
     private void applyContent() {
+        traceInput = Prefs.traceInput(context);
+        boolean overlays = Prefs.overlays(context);
+        if (!overlays) {
+            io.removeCallbacks(pointerClick);
+            io.removeCallbacks(hidePointer);
+            io.removeCallbacks(panIdleNow);
+            panning = false;
+            if (pointerShown) showPointer(false);
+        }
+        touch.timings(Prefs.Timing.TAP.value(context), Prefs.Timing.RELEASE.value(context));
         Rect full = new Rect(0, 0, screenW, screenH);
         Rect r;
         // the preview's simulated card, laid out the way the car's card would be
         if (forced != null && full.contains(forced) && !forced.isEmpty())
             r = Prefs.fullScreen(context) ? cardScreen(forced) : forced;
+        else if (car && Prefs.forceSurface(context)) r = full;
         else if (car && Prefs.fullScreen(context) && !visible.isEmpty() && full.contains(visible)
                 && bounds.restoreFull(screenW, screenH,
                     !stable.isEmpty() && full.contains(stable) ? stable.width() : 0,
@@ -1007,8 +1074,23 @@ public final class Mirror implements Touch.Sink, Shell.Listener {
         Rect bar = new Rect();
         int skip = 0;
         boolean right = Prefs.navRight(context);
-        // full-width view only; with no app open there is nothing to cover, so the bar stays
-        if (car && (Prefs.navBar(context) || app == null) && r.width() >= screenW * 0.8f) {
+        boolean enabled = car && overlays && Prefs.sidebarEnabled(context);
+        int location = Prefs.buttonLocation(context);
+        if (direct && location == 0) location = 2;
+        floating.setEmpty();
+        boolean wide = r.width() >= screenW * 0.8f;
+        if (enabled && wide && !Prefs.navBar(context) && location != 0) {
+            Rect safe = new Rect(r);
+            if (!stable.isEmpty() && full.contains(stable)) safe.intersect(stable);
+            int size = Math.round(48 * dpi / 160f);
+            int pad = Math.round(8 * dpi / 160f);
+            if (safe.width() >= size + pad*2 && safe.height() >= size + pad*2) {
+                int x = location % 2 == 1 ? safe.left + pad : safe.right - pad - size;
+                int y = location <= 2 ? safe.top + pad : safe.bottom - pad - size;
+                floating.set(x,y,x+size,y+size);
+            }
+        }
+        if (enabled && wide && Prefs.navBar(context)) {
             int bw = Compositor.navWidth(screenW, dpi);
             // the bar itself goes to the top; its buttons start below Android Auto's button
             skip = navSkip(r, right);
@@ -1022,18 +1104,23 @@ public final class Mirror implements Touch.Sink, Shell.Listener {
         }
         if (!bar.equals(navBar) || skip != navSkip || right != navRight) {
             navBar.set(bar);
+            if (barVisible != !bar.isEmpty()) {
+                barVisible = !bar.isEmpty();
+                main.post(listener::onMirrorChanged);
+            }
             navSkip = skip;
             navRight = right;
             Log.i(TAG, "navigation bar " + (bar.isEmpty() ? "hidden" : bar.toShortString()
                     + (right ? " (right" : " (left") + ", buttons from +" + skip + ")"));
         }
-        compositor.nav(navBar, navSkip, navRight, launched != null);
+        renderControls(launched != null);
         int targetH = Prefs.virtualHeight(context);
         float scale = targetH > 0 && r.height() > 0 ? (float) targetH / r.height() : 1f;
         int vw = Math.max(1, Math.round(r.width() * scale));
         int vh = Math.max(1, Math.round(r.height() * scale));
         int vd = Math.max(1, Math.round(dpi * scale));
         if (!r.equals(content) || vw != virtualW || vh != virtualH || vd != virtualDpi) {
+            if (direct) directInput.cancel(this);
             content.set(r);
             contentScale = scale;
             virtualW = vw;
@@ -1247,9 +1334,9 @@ public final class Mirror implements Touch.Sink, Shell.Listener {
                 }
                 launched = app;
                 Log.i(TAG, "opened " + app.flattenToShortString() + " on display " + displayId);
-                compositor.nav(navBar, navSkip, navRight, true);
+                renderControls(true);
             }
-            if (launched == null) compositor.nav(navBar, navSkip, navRight, false);
+            if (launched == null) renderControls(false);
             setProblem(null);
         } catch (DeadObjectException e) {
             lost(s);

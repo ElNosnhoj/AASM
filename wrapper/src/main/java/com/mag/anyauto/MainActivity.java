@@ -159,6 +159,16 @@ public final class MainActivity extends Activity implements Shell.Listener {
                 }).show());
     }
 
+    private void timing(LinearLayout panel,String title,Prefs.Timing t) {
+        int ms=t.value(this), selected=0;
+        String[] labels=new String[t.values.length];
+        for(int i=0;i<labels.length;i++) {
+            labels[i]=t.values[i]+" ms"+(t.values[i]==t.fallback?" (default)":"");
+            if(t.values[i]==ms) selected=i;
+        }
+        choose(panel,title,labels,selected,i->t.save(this,i));
+    }
+
     private void refresh() {
         if (!resumed || isFinishing() || body==null) return;
         body.removeAllViews();
@@ -214,8 +224,20 @@ public final class MainActivity extends Activity implements Shell.Listener {
         add(shortcuts,14);
         if(target==null) add(text("Install "+LauncherConfig.target()+" on this phone.",14,SUB),8);
         else if(inCar) add(text("Try is unavailable while the car display is active.",14,SUB),8);
+        boolean direct=LauncherConfig.direct();
+        if (direct) add(text("Direct touch is active for this build. The car view fills the available surface and follows your press and release.",14,ACCENT),12);
         LinearLayout display=section("Display");
-        toggle(display,"Full screen in the car",null,Prefs.fullScreen(this),v->Prefs.setFullScreen(this,v));
+        if (!direct) {
+            LinearLayout sizing=column();
+            toggle(display,"Force full surface","Ignore split-screen bounds. A real split view may crop the app.",
+                    Prefs.forceSurface(this),v->{
+                        Prefs.setForceSurface(this,v);
+                        sizing.setVisibility(v?View.GONE:View.VISIBLE);
+                    });
+            display.addView(sizing,-1,-2);
+            sizing.setVisibility(Prefs.forceSurface(this)?View.GONE:View.VISIBLE);
+            toggle(sizing,"Full screen in the car",null,Prefs.fullScreen(this),v->Prefs.setFullScreen(this,v));
+        }
         if(Stretch.available()) toggle(display,"Stretch portrait apps",null,Prefs.stretchPortrait(this),v->{
             Prefs.setStretchPortrait(this,v); Stretch.syncLater(this);
         });
@@ -229,10 +251,33 @@ public final class MainActivity extends Activity implements Shell.Listener {
         LinearLayout controls=section("Controls");
         choose(controls,"Keyboard",new String[]{"Car screen","Phone"},Prefs.keyboardOnCar(this)?0:1,
                 i->Prefs.setKeyboardOnCar(this,i==0));
-        toggle(controls,"Show sidebar",null,Prefs.navBar(this),v->Prefs.setNavBar(this,v));
-        choose(controls,"Sidebar side",new String[]{"Left","Right"},Prefs.navRight(this)?1:0,
+        LinearLayout overlays=column();
+        toggle(controls,"Enable AAS overlays",direct ? "Off hides the sidebar and its button." : "Off hides the sidebar, Back arrow and pointer controls. Experimental. Restore here if Android Auto rejects the layout.",
+                Prefs.overlays(this),v->{
+                    Prefs.setOverlays(this,v);
+                    overlays.setVisibility(v?View.VISIBLE:View.GONE);
+                });
+        controls.addView(overlays,-1,-2);
+        overlays.setVisibility(Prefs.overlays(this)?View.VISIBLE:View.GONE);
+        LinearLayout sidebar=column();
+        toggle(overlays,"Enable sidebar","Turn off to hide the sidebar and its button.",Prefs.sidebarEnabled(this),v->{
+            Prefs.setSidebarEnabled(this,v);
+            sidebar.setVisibility(v?View.VISIBLE:View.GONE);
+        });
+        overlays.addView(sidebar,-1,-2);
+        sidebar.setVisibility(Prefs.sidebarEnabled(this)?View.VISIBLE:View.GONE);
+        toggle(sidebar,"Show sidebar",null,Prefs.navBar(this),v->Prefs.setNavBar(this,v));
+        choose(sidebar,"Sidebar side",new String[]{"Left","Right"},Prefs.navRight(this)?1:0,
                 i->Prefs.setNavRight(this,i==1));
-        toggle(controls,"Pointer buttons (knob)",null,Prefs.pointerButtons(this),v->Prefs.setPointerButtons(this,v));
+        choose(sidebar,"Floating button location",new String[]{"Automatic","Top left","Top right","Bottom left","Bottom right"},
+                Prefs.buttonLocation(this),i->Prefs.setButtonLocation(this,i));
+        if (!direct) {
+            timing(controls,"Tap duration",Prefs.Timing.TAP);
+            timing(controls,"Scroll release delay",Prefs.Timing.RELEASE);
+            toggle(overlays,"Pointer buttons (knob)",null,Prefs.pointerButtons(this),v->Prefs.setPointerButtons(this,v));
+        }
+        toggle(controls,"Touch timing diagnostics","Log forwarding times for taps and swipe starts. No touch coordinates.",
+                Prefs.traceInput(this),v->Prefs.setTraceInput(this,v));
 
         LinearLayout session=section("Session");
         choose(session,"On phone launch",new String[]{"Open wrapper settings","Open target app","Open in Try mode"},

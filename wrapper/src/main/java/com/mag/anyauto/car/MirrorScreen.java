@@ -72,6 +72,12 @@ final class MirrorScreen extends Screen implements SurfaceCallback, Mirror.Nav {
     @NonNull
     @Override
     public Template onGetTemplate() {
+        if (!Prefs.overlays(getCarContext())) {
+            NavigationTemplate.Builder clean = new NavigationTemplate.Builder()
+                    .setActionStrip(androidx.car.app.model.AasActionStrip.empty());
+            problem(clean);
+            return clean.build();
+        }
         boolean buttons = Prefs.pointerButtons(getCarContext());
         if (buttons && mirror.pointerButtons()) return pointerTemplate();
         ActionStrip.Builder strip = new ActionStrip.Builder();
@@ -80,9 +86,14 @@ final class MirrorScreen extends Screen implements SurfaceCallback, Mirror.Nav {
                     .setOnClickListener(() -> pointer(true))
                     .build());
         }
-        strip.addAction(new Action.Builder().setIcon(icon(R.drawable.ic_nav_bar))
-                .setOnClickListener(mirror::toggleNav)
-                .build());
+        if (Prefs.sidebarEnabled(getCarContext()) && Prefs.buttonLocation(getCarContext()) == 0
+                && !mirror.sidebarVisible()) {
+            strip.addAction(new Action.Builder().setIcon(icon(R.drawable.ic_nav_bar))
+                    .setOnClickListener(mirror::toggleNav).build());
+        } else if (!buttons) {
+            // NavigationTemplate requires at least one action even with the sidebar disabled.
+            strip.addAction(Action.BACK);
+        }
         NavigationTemplate.Builder b = new NavigationTemplate.Builder()
                 .setActionStrip(strip.build())
                 .setMapActionStrip(new ActionStrip.Builder().addAction(Action.PAN).build())
@@ -198,13 +209,11 @@ final class MirrorScreen extends Screen implements SurfaceCallback, Mirror.Nav {
 
     @Override
     public void onClick(float x, float y) {
-        Log.d(TAG, "click " + x + "," + y);
         mirror.click(x, y);
     }
 
     @Override
     public void onScroll(float dx, float dy) {
-        Log.d(TAG, "scroll " + dx + "," + dy);
         mirror.scroll(dx, dy);
     }
 

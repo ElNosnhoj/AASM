@@ -93,6 +93,19 @@ public final class Touch {
     private final MotionEvent.PointerCoords[] coords = {new MotionEvent.PointerCoords(),
             new MotionEvent.PointerCoords()};
 
+    private long tapMs=TAP_MS, releaseMs=DRAG_END_MS;
+
+    void timings(int tap,int release) {
+        tapMs=tap;
+        releaseMs=release;
+    }
+
+    // Mirror already queues input on this looper. Avoid putting it behind later gestures.
+    private void dispatch(Runnable task) {
+        if (h.getLooper().isCurrentThread()) task.run();
+        else h.post(task);
+    }
+
     Touch(Handler h, Sink sink) {
         this.h = h;
         this.sink = sink;
@@ -106,7 +119,7 @@ public final class Touch {
 
     /** Display size and dpi, and the part of it the car does not cover with its own buttons. */
     void area(int w, int hgt, int dpi, Rect visible) {
-        h.post(() -> {
+        dispatch(() -> {
             endNow();
             width = Math.max(1, w);
             height = Math.max(1, hgt);
@@ -119,28 +132,28 @@ public final class Touch {
     }
 
     public void click(float px, float py) {
-        h.post(() -> {
+        dispatch(() -> {
             endNow();
             x = clampX(px);
             y = clampY(py);
             begin(TAP);
-            h.postDelayed(end, TAP_MS);
+            h.postDelayed(end, tapMs);
         });
     }
 
     public void scroll(float dx, float dy) {
-        h.post(() -> {
+        dispatch(() -> {
             // Android Auto can scroll by the focus of a pinch: the pinch already moves with it
             if (pinchSteps()) return;
             if (mode != DRAG) startDrag(-dx, -dy);
             h.removeCallbacks(end);
             if (moveBy(-dx, -dy)) endNow();
-            else h.postDelayed(end, DRAG_END_MS);
+            else h.postDelayed(end, releaseMs);
         });
     }
 
     public void fling(float vx, float vy) {
-        h.post(() -> {
+        dispatch(() -> {
             if (pinchSteps()) return; // the last finger leaving a pinch
             if (mode != DRAG) startDrag(vx, vy);
             h.removeCallbacks(end);
@@ -149,7 +162,7 @@ public final class Touch {
     }
 
     public void scale(float focusX, float focusY, float factor) {
-        h.post(() -> {
+        dispatch(() -> {
             if (!(factor > 0) || Float.isInfinite(factor)) return;
             long now = SystemClock.uptimeMillis();
             if (mode != PINCH && now - lastScale > PINCH_END_MS) pending = 0; // a new pinch
@@ -194,7 +207,7 @@ public final class Touch {
 
     /** Lifts any finger now (e.g. when the surface goes away). */
     public void cancel() {
-        h.post(this::endNow);
+        dispatch(this::endNow);
     }
 
     // ------------------------------------------------------------------ handler thread only
